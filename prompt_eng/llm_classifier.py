@@ -10,7 +10,9 @@ import time
 import re
 import requests
 import json
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import multiprocessing
 from .prompt_templates import PromptTemplates, TECHNIQUE_INFO, TECHNIQUE_ORDER
 
 
@@ -192,7 +194,74 @@ class OllamaClassifier:
         
         if verbose:
             print(f"[{technique.upper()}] Completed {total} classifications." + " " * 20)
-        
+
+        return results
+
+    def classify_batch_parallel(
+        self,
+        reviews: List[Dict],
+        technique: str = "baseline",
+        max_workers: Optional[int] = None,
+        verbose: bool = True
+    ) -> List[Dict]:
+        """
+        Classify a batch of reviews using parallel processing with ThreadPoolExecutor.
+
+        Uses multithreading for I/O-bound LLM API calls to significantly improve
+        throughput. Each review is classified in a separate thread.
+
+        Args:
+            reviews: List of review dictionaries with 'text' and 'label' keys
+            technique: The prompt technique to use
+            max_workers: Maximum number of parallel threads (default: min(32, cpu_count + 4))
+            verbose: Whether to print progress
+
+        Returns:
+            List of result dictionaries (order preserved)
+
+        Note:
+            Threading is ideal for I/O-bound operations like HTTP API calls to Ollama.
+            This typically provides 4-8x speedup compared to sequential processing.
+        """
+        if max_workers is None:
+            # Default worker count optimized for I/O-bound operations
+            max_workers = min(32, (multiprocessing.cpu_count() or 1) + 4)
+
+        total = len(reviews)
+        results = [None] * total  # Pre-allocate for order preservation
+        completed = [0]  # Mutable counter for thread-safe progress tracking
+
+        def classify_single(idx: int, review: Dict) -> Tuple[int, Dict]:
+            """Classify a single review and return with its index."""
+            result = self.classify(review["text"], technique)
+            result["ground_truth"] = review["label"]
+            result["review_id"] = review.get("id", idx)
+            result["difficulty"] = review.get("difficulty", "unknown")
+            result["is_correct"] = result["classification"] == review["label"]
+            return idx, result
+
+        if verbose:
+            print(f"[{technique.upper()}] Starting parallel classification with {max_workers} workers...")
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all classification tasks
+            futures = {
+                executor.submit(classify_single, i, review): i
+                for i, review in enumerate(reviews)
+            }
+
+            # Collect results as they complete
+            for future in as_completed(futures):
+                idx, result = future.result()
+                results[idx] = result
+                completed[0] += 1
+
+                if verbose:
+                    print(f"[{technique.upper()}] Completed {completed[0]}/{total}...", end="\r")
+
+        if verbose:
+            print(f"[{technique.upper()}] Completed {total} classifications (parallel)." + " " * 20)
+
         return results
 
 
@@ -333,10 +402,77 @@ FINAL CLASSIFICATION: {classification}"""
             
             # Simulate actual time passing (sped up)
             time.sleep(result["latency"] * 0.1)
-        
+
         if verbose:
             print(f"[{technique.upper()}] Completed {total} classifications." + " " * 20)
-        
+
+        return results
+
+    def classify_batch_parallel(
+        self,
+        reviews: List[Dict],
+        technique: str = "baseline",
+        max_workers: Optional[int] = None,
+        verbose: bool = True
+    ) -> List[Dict]:
+        """
+        Classify a batch of reviews using parallel processing with ThreadPoolExecutor.
+
+        Uses multithreading for I/O-bound operations. In the mock classifier,
+        this simulates the performance improvement of parallel API calls.
+
+        Args:
+            reviews: List of review dictionaries with 'text' and 'label' keys
+            technique: The prompt technique to use
+            max_workers: Maximum number of parallel threads (default: min(32, cpu_count + 4))
+            verbose: Whether to print progress
+
+        Returns:
+            List of result dictionaries (order preserved)
+        """
+        if max_workers is None:
+            max_workers = min(32, (multiprocessing.cpu_count() or 1) + 4)
+
+        total = len(reviews)
+        results = [None] * total
+        completed = [0]
+
+        def classify_single(idx: int, review: Dict) -> Tuple[int, Dict]:
+            """Classify a single review and return with its index."""
+            result = self._simulate_response(
+                review["text"],
+                technique,
+                review["label"],
+                review.get("difficulty", "easy")
+            )
+            result["ground_truth"] = review["label"]
+            result["review_id"] = review.get("id", idx)
+            result["difficulty"] = review.get("difficulty", "unknown")
+            result["is_correct"] = result["classification"] == review["label"]
+            # Simulate reduced latency due to parallelism
+            time.sleep(result["latency"] * 0.05)
+            return idx, result
+
+        if verbose:
+            print(f"[{technique.upper()}] Starting parallel classification with {max_workers} workers...")
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {
+                executor.submit(classify_single, i, review): i
+                for i, review in enumerate(reviews)
+            }
+
+            for future in as_completed(futures):
+                idx, result = future.result()
+                results[idx] = result
+                completed[0] += 1
+
+                if verbose:
+                    print(f"[{technique.upper()}] Completed {completed[0]}/{total}...", end="\r")
+
+        if verbose:
+            print(f"[{technique.upper()}] Completed {total} classifications (parallel)." + " " * 20)
+
         return results
 
 

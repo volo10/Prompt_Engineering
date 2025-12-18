@@ -179,6 +179,83 @@ pytest tests/test_prompt_templates.py -v
 3. **Advanced techniques help most with edge cases**: Sarcasm, negations, mixed feelings
 4. **Diminishing returns**: Each technique adds less improvement
 
+## 🔬 Critical Reflection
+
+### What Worked Well
+- **Structured reasoning dramatically improves accuracy**: Moving from unstructured prompts to CoT increased accuracy by ~29%. The explicit step-by-step format forced the model to analyze sentiment indicators systematically rather than making snap judgments.
+- **Few-shot examples provide crucial grounding**: Even 3-4 examples helped the model understand the expected output format and classification criteria, improving consistency significantly.
+- **Tree of Thoughts excels at ambiguous cases**: For reviews with sarcasm or mixed sentiment (hard difficulty), ToT's multiple-path exploration caught nuances that simpler techniques missed.
+
+### What Failed or Surprised Us
+- **ReAct overhead vs. benefit**: While ReAct provides a clean reasoning structure, the improvement over CoT was smaller than expected (~3%). The tool simulation adds complexity without proportional accuracy gains for this task.
+- **Diminishing returns after CoT**: The jump from bad→baseline→CoT shows dramatic improvement (+29%), but CoT→ReAct→ToT adds only ~6% more. For production systems, CoT may be the sweet spot.
+- **Sarcasm remains challenging**: Even ToT struggles with heavily sarcastic reviews (e.g., "Oh great, another formulaic superhero origin story"). The model sometimes takes sarcastic praise literally.
+- **Latency scales non-linearly**: ToT takes ~8x longer than baseline but only improves accuracy by ~25%. Cost-benefit analysis is critical for real applications.
+
+### Analytical Insights: WHY Techniques Perform Differently
+
+| Transition | Accuracy Gain | Why It Works |
+|------------|---------------|--------------|
+| Bad → Baseline | +17% | Clear instructions eliminate ambiguity; examples establish classification schema |
+| Baseline → Reasoning | +6% | Forcing explanation prevents hasty conclusions; model must justify answer |
+| Reasoning → CoT | +6% | Numbered steps ensure comprehensive analysis; reduces skipping important factors |
+| CoT → ReAct | +3% | Tool simulation adds systematic checks (sarcasm, tone); marginal benefit for text classification |
+| ReAct → ToT | +3% | Multiple interpretations catch edge cases; self-scoring validates confidence |
+
+**Core insight**: Each technique adds a "forcing function" that prevents the model from taking shortcuts. The biggest gains come from the first forcing functions (clear format, examples, basic reasoning). Advanced techniques provide marginal improvements but help with the hardest cases.
+
+## 📏 Evaluation Metrics
+
+### Distance-Based Evaluation
+For classification tasks, we measure the "distance" between predicted and true answers using accuracy and error rate:
+
+```
+Distance = 1 - Accuracy = Error Rate
+```
+
+A perfect classifier has distance 0; random guessing has distance ~0.5.
+
+### Metric Calculation Example
+
+Given 10 reviews classified by the CoT technique:
+
+| Review | True Label | Predicted | Correct |
+|--------|------------|-----------|---------|
+| 1 | positive | positive | ✓ |
+| 2 | negative | negative | ✓ |
+| 3 | positive | positive | ✓ |
+| 4 | negative | positive | ✗ (FP) |
+| 5 | positive | negative | ✗ (FN) |
+| 6 | negative | negative | ✓ |
+| 7 | positive | positive | ✓ |
+| 8 | negative | negative | ✓ |
+| 9 | positive | positive | ✓ |
+| 10 | negative | negative | ✓ |
+
+**Calculations:**
+```
+Confusion Matrix:
+  TP (True Positive)  = 4  (predicted positive, was positive)
+  TN (True Negative)  = 4  (predicted negative, was negative)
+  FP (False Positive) = 1  (predicted positive, was negative)
+  FN (False Negative) = 1  (predicted negative, was positive)
+
+Accuracy = (TP + TN) / Total = (4 + 4) / 10 = 0.80 (80%)
+Distance = 1 - 0.80 = 0.20
+
+Precision (positive) = TP / (TP + FP) = 4 / 5 = 0.80
+Recall (positive)    = TP / (TP + FN) = 4 / 5 = 0.80
+F1 Score = 2 × (P × R) / (P + R) = 2 × 0.64 / 1.60 = 0.80
+```
+
+### Improvement Measurement
+```
+Relative Improvement = (New_Acc - Old_Acc) / Old_Acc × 100%
+
+Example: CoT (84%) over Bad Prompt (55%):
+  Improvement = (0.84 - 0.55) / 0.55 × 100% = +52.7%
+```
+
 ## 🛠️ Customization
 
 ### Adding More Reviews

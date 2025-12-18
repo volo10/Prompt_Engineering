@@ -41,6 +41,11 @@ htmlcov/
 # Results (keep plots but ignore large result files)
 results/*.json
 
+# Environment files (never commit secrets)
+.env
+.env.local
+.env.*.local
+
 # OS
 .DS_Store
 Thumbs.db

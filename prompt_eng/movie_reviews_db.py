@@ -81,22 +81,25 @@ MOVIE_REVIEWS = [
 ]
 
 
-def get_all_reviews():
+from typing import Dict, List, Optional
+
+
+def get_all_reviews() -> List[Dict]:
     """Return all movie reviews."""
     return MOVIE_REVIEWS.copy()
 
 
-def get_reviews_by_label(label: str):
+def get_reviews_by_label(label: str) -> List[Dict]:
     """Return reviews filtered by label (positive/negative)."""
     return [r for r in MOVIE_REVIEWS if r["label"] == label]
 
 
-def get_reviews_by_difficulty(difficulty: str):
+def get_reviews_by_difficulty(difficulty: str) -> List[Dict]:
     """Return reviews filtered by difficulty (easy/medium/hard)."""
     return [r for r in MOVIE_REVIEWS if r.get("difficulty") == difficulty]
 
 
-def get_review_by_id(review_id: int):
+def get_review_by_id(review_id: int) -> Optional[Dict]:
     """Return a specific review by ID."""
     for review in MOVIE_REVIEWS:
         if review["id"] == review_id:
@@ -104,7 +107,7 @@ def get_review_by_id(review_id: int):
     return None
 
 
-def get_dataset_stats():
+def get_dataset_stats() -> Dict:
     """Return statistics about the dataset."""
     positive = len(get_reviews_by_label("positive"))
     negative = len(get_reviews_by_label("negative"))

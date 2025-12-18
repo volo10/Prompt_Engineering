@@ -9,7 +9,9 @@ Generates comprehensive dashboards showing accuracy, latency, and improvements.
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import numpy as np
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple, Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import multiprocessing
 import json
 import os
 
@@ -452,22 +454,103 @@ def create_confusion_matrices(metrics: Dict, save_path: str = None):
     return fig
 
 
-def generate_all_plots(metrics: Dict, output_dir: str = "plots"):
-    """Generate all visualization plots and save them."""
+def generate_all_plots(metrics: Dict, output_dir: str = "plots", parallel: bool = False) -> bool:
+    """
+    Generate all visualization plots and save them.
+
+    Args:
+        metrics: Dictionary containing metrics for all techniques
+        output_dir: Directory to save the plots
+        parallel: If True, use parallel processing with ThreadPoolExecutor
+
+    Returns:
+        True if all plots were generated successfully
+    """
     os.makedirs(output_dir, exist_ok=True)
-    
-    print(f"\nGenerating visualizations in '{output_dir}/'...")
-    
-    create_accuracy_comparison(metrics, os.path.join(output_dir, "1_accuracy_comparison.png"))
-    create_improvement_chart(metrics, os.path.join(output_dir, "2_improvement_over_bad_prompt.png"))
-    create_latency_comparison(metrics, os.path.join(output_dir, "3_latency_comparison.png"))
-    create_accuracy_vs_latency(metrics, os.path.join(output_dir, "4_accuracy_vs_latency.png"))
-    create_f1_comparison(metrics, os.path.join(output_dir, "5_f1_comparison.png"))
-    create_confusion_matrices(metrics, os.path.join(output_dir, "6_confusion_matrices.png"))
-    create_comprehensive_dashboard(metrics, os.path.join(output_dir, "7_comprehensive_dashboard.png"))
-    
+
+    # Define all plot generation tasks
+    plot_tasks: List[Tuple[Callable, str]] = [
+        (create_accuracy_comparison, "1_accuracy_comparison.png"),
+        (create_improvement_chart, "2_improvement_over_bad_prompt.png"),
+        (create_latency_comparison, "3_latency_comparison.png"),
+        (create_accuracy_vs_latency, "4_accuracy_vs_latency.png"),
+        (create_f1_comparison, "5_f1_comparison.png"),
+        (create_confusion_matrices, "6_confusion_matrices.png"),
+        (create_comprehensive_dashboard, "7_comprehensive_dashboard.png"),
+    ]
+
+    if parallel:
+        print(f"\nGenerating visualizations in '{output_dir}/' (parallel mode)...")
+        return _generate_plots_parallel(metrics, output_dir, plot_tasks)
+    else:
+        print(f"\nGenerating visualizations in '{output_dir}/'...")
+        return _generate_plots_sequential(metrics, output_dir, plot_tasks)
+
+
+def _generate_plots_sequential(
+    metrics: Dict,
+    output_dir: str,
+    plot_tasks: List[Tuple[Callable, str]]
+) -> bool:
+    """Generate plots sequentially (thread-safe for matplotlib)."""
+    for plot_func, filename in plot_tasks:
+        save_path = os.path.join(output_dir, filename)
+        plot_func(metrics, save_path)
+        plt.close('all')  # Free memory
+
     print(f"\nAll plots saved to '{output_dir}/'")
-    
+    return True
+
+
+def _generate_plots_parallel(
+    metrics: Dict,
+    output_dir: str,
+    plot_tasks: List[Tuple[Callable, str]],
+    max_workers: Optional[int] = None
+) -> bool:
+    """
+    Generate plots in parallel using ThreadPoolExecutor.
+
+    Note: matplotlib is not fully thread-safe, so we use the 'Agg' backend
+    and ensure each thread works with its own figure. For complex plots,
+    sequential generation may be preferred.
+
+    Args:
+        metrics: Dictionary containing metrics for all techniques
+        output_dir: Directory to save the plots
+        plot_tasks: List of (function, filename) tuples
+        max_workers: Maximum number of parallel threads
+
+    Returns:
+        True if all plots were generated successfully
+    """
+    import matplotlib
+    matplotlib.use('Agg')  # Use non-interactive backend for thread safety
+
+    if max_workers is None:
+        max_workers = min(len(plot_tasks), (multiprocessing.cpu_count() or 1) + 2)
+
+    def generate_single_plot(task: Tuple[Callable, str]) -> str:
+        """Generate a single plot and return the filename."""
+        plot_func, filename = task
+        save_path = os.path.join(output_dir, filename)
+        fig = plot_func(metrics, save_path)
+        if fig is not None:
+            plt.close(fig)
+        return filename
+
+    completed = 0
+    total = len(plot_tasks)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(generate_single_plot, task): task[1] for task in plot_tasks}
+
+        for future in as_completed(futures):
+            filename = future.result()
+            completed += 1
+            print(f"  Generated {completed}/{total}: {filename}")
+
+    print(f"\nAll {total} plots saved to '{output_dir}/' (parallel)")
     return True
 
 
